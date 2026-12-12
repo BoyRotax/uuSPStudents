@@ -38,6 +38,7 @@
                 <small class="text-indigo-200">เรียนพิเศษ ศพด.ทับกวาง</small>
             </div>
             <a href="sp_dashboard.html" class="active"><i class="fas fa-list-alt me-2"></i> จัดการนักเรียน</a>
+            <a href="sp_report.html"><i class="fas fa-file-pdf me-2"></i> รายงานการชำระเงิน</a>
             
             <a href="#" id="menu-backToNormal" onclick="goBackToNormalSystem()" class="text-warning mt-3"><i class="fas fa-arrow-alt-circle-left me-2"></i> ระบบภาคปกติ</a>
             
@@ -88,7 +89,10 @@
 
                     <div class="d-flex justify-content-between align-items-center mb-3 border-top pt-4">
                         <h4 class="fw-bold text-dark mb-0">ตารางรายชื่อนักเรียน</h4>
-                        <button class="btn btn-outline-primary btn-sm" onclick="loadSpecialStudents()"><i class="fas fa-sync-alt"></i> รีเฟรช</button>
+                        <div>
+                            <a href="sp_report.html" class="btn btn-outline-danger btn-sm me-1"><i class="fas fa-file-pdf"></i> รายงาน PDF</a>
+                            <button class="btn btn-outline-primary btn-sm" onclick="loadSpecialStudents()"><i class="fas fa-sync-alt"></i> รีเฟรช</button>
+                        </div>
                     </div>
                     
                     <h5 class="fw-bold text-danger mt-4 mb-2"><i class="fas fa-exclamation-circle"></i> 1. รายชื่อที่ยังไม่ชำระเงิน (ทุกรอบเวลา)</h5>
