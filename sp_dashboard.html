@@ -38,6 +38,7 @@
                 <small class="text-indigo-200">เรียนพิเศษ ศพด.ทับกวาง</small>
             </div>
             <a href="sp_dashboard.html" class="active"><i class="fas fa-list-alt me-2"></i> จัดการนักเรียน</a>
+            <a href="sp_report.html"><i class="fas fa-file-pdf me-2"></i> รายงานการชำระเงิน</a>
             
             <a href="#" id="menu-backToNormal" onclick="goBackToNormalSystem()" class="text-warning mt-3"><i class="fas fa-arrow-alt-circle-left me-2"></i> ระบบภาคปกติ</a>
             
@@ -88,7 +89,10 @@
 
                     <div class="d-flex justify-content-between align-items-center mb-3 border-top pt-4">
                         <h4 class="fw-bold text-dark mb-0">ตารางรายชื่อนักเรียน</h4>
-                        <button class="btn btn-outline-primary btn-sm" onclick="loadSpecialStudents()"><i class="fas fa-sync-alt"></i> รีเฟรช</button>
+                        <div>
+                            <a href="sp_report.html" class="btn btn-outline-danger btn-sm me-1"><i class="fas fa-file-pdf"></i> รายงาน PDF</a>
+                            <button class="btn btn-outline-primary btn-sm" onclick="loadSpecialStudents()"><i class="fas fa-sync-alt"></i> รีเฟรช</button>
+                        </div>
                     </div>
                     
                     <h5 class="fw-bold text-danger mt-4 mb-2"><i class="fas fa-exclamation-circle"></i> 1. รายชื่อที่ยังไม่ชำระเงิน (ทุกรอบเวลา)</h5>
@@ -224,7 +228,7 @@
                                 <label class="form-label fw-bold text-primary">เลือกรอบเวลาเรียน <span class="text-danger">*</span></label>
                                 <select id="exTimeSlot" class="form-select border-primary">
                                     <option value="จ.-พฤ. 14:30 - 15:30 (400 บ.)">จันทร์ - พฤหัส (14:30 - 15:30) - 400 บ./เดือน</option>
-                                    <option value="จ.-พฤ. 17:00 - 18:00 (600 บ.)">จันทร์ - พฤหัส (17:00 - 18:00) - 500 บ./เดือน</option>
+                                    <option value="จ.-พฤ. 17:00 - 18:00 (500 บ.)">จันทร์ - พฤหัส (17:00 - 18:00) - 500 บ./เดือน</option>
                                     <option value="จ.-พฤ. 14:30 - 18:00 (600 บ.)">จันทร์ - พฤหัส (14:30 - 18:00) - 600 บ./เดือน</option>
                                     <option value="ส. 09:00 - 11:30 (500 บ.)">เสาร์ (09:00 - 11:30) - 500 บ./เดือน</option>
                                 </select>
@@ -329,7 +333,7 @@
             <label class="form-label fw-bold">เลือกรอบเวลาเรียน <span class="text-danger">*</span></label>
             <select id="mdlTime" class="form-select border-primary">
                 <option value="จ.-พฤ. 14:30 - 15:30 (400 บ.)">จันทร์ - พฤหัส (14:30 - 15:30) - 400 บ./เดือน</option>
-                <option value="จ.-พฤ. 17:00 - 18:00 (600 บ.)">จันทร์ - พฤหัส (17:00 - 18:00) - 500 บ./เดือน</option>
+                <option value="จ.-พฤ. 17:00 - 18:00 (500 บ.)">จันทร์ - พฤหัส (17:00 - 18:00) - 500 บ./เดือน</option>
                 <option value="จ.-พฤ. 14:30 - 18:00 (600 บ.)">จันทร์ - พฤหัส (14:30 - 18:00) - 600 บ./เดือน</option>
                 <option value="ส. 09:00 - 11:30 (500 บ.)">เสาร์ (09:00 - 11:30) - 500 บ./เดือน</option>
             </select>
@@ -418,6 +422,9 @@
         });
     }
 
+    // รอบ 17:00-18:00 ราคา 500 บ. (ระเบียนเก่าใน Sheet บันทึกเป็น "(600 บ.)")
+    function fixSlot(slot) { return String(slot || '').replace(/(17:00\s*-\s*18:00\s*)\(600\s*บ\.?\)/, '$1(500 บ.)'); }
+
     function loadSpecialStudents() {
         fetch(scriptURL + '?action=getSpecialStudents')
             .then(res => res.json())
@@ -445,11 +452,15 @@
                         return String(a.FullName || "").localeCompare(String(b.FullName || ""));
                     });
 
-                    data.forEach(s => {
+                    window.spRows = data;
+                    data.forEach((s, rowIdx) => {
                         let price = 0;
-                        if(s.TimeSlot && s.TimeSlot.includes('400')) price = 400;
-                        else if(s.TimeSlot && s.TimeSlot.includes('500')) price = 500;
-                        else if(s.TimeSlot && s.TimeSlot.includes('600')) price = 600;
+                        const slotText = fixSlot(s.TimeSlot);
+                        const pm = slotText.match(/\((\d+)\s*บ/);
+                        if(pm) price = parseInt(pm[1], 10);
+                        else if(slotText.includes('400')) price = 400;
+                        else if(slotText.includes('500')) price = 500;
+                        else if(slotText.includes('600')) price = 600;
 
                         tCount++; tRev += price;
                         const isPaid = (s.PaymentStatus === 'ชำระแล้ว');
@@ -482,10 +493,12 @@
                             else if(s.TimeSlot.includes("14:30 - 18:00")) tColor = "bg-warning text-dark";
                             else if(s.TimeSlot.includes("ส.")) tColor = "bg-purple";
                         }
-                        const timeBadge = `<span class="badge ${tColor} p-2 shadow-sm" style="font-size: 13px;">${s.TimeSlot || '-'}</span>`;
+                        const timeBadge = `<span class="badge ${tColor} p-2 shadow-sm" style="font-size: 13px;">${slotText || '-'}</span>`;
 
                         const slipBtn = s.SlipUrl && s.SlipUrl !== "" ? `<a href="${s.SlipUrl}" target="_blank" class="text-info fs-5" title="ดูสลิป"><i class="fas fa-file-invoice"></i></a>` : '-';
                         const manageBtn = `<button class="btn btn-sm btn-outline-success fw-bold" onclick="openEditPayment('${s.StudentId}', '${s.FullName}', '${s.PaymentMonth}', '${s.PaymentStatus}', '${s.TimeSlot}')"><i class="fas fa-edit"></i> จัดการ</button>`;
+
+                        const receiptBtn = `<button class="btn btn-sm btn-outline-primary fw-bold me-1" onclick="SPReceipt.openSingle(window.spRows[${rowIdx}])" title="พิมพ์ใบเสร็จ"><i class="fas fa-receipt"></i> ใบเสร็จ</button>`;
 
                         const rowUnpaidHtml = `
                             <tr>
@@ -510,7 +523,7 @@
                                 <td class="fw-bold">${formatMonth}</td>
                                 <td><span class="text-success fw-bold"><i class="fas fa-check"></i> ${formatPayDate}</span></td>
                                 <td>${slipBtn}</td>
-                                <td>${manageBtn}</td>
+                                <td class="text-nowrap">${receiptBtn}${manageBtn}</td>
                             </tr>
                         `;
 
@@ -669,5 +682,6 @@
         }).finally(() => { btn.innerHTML = '<i class="fas fa-save"></i> บันทึกข้อมูลเด็กภายนอก'; btn.disabled = false; });
     }
 </script>
+<script src="receipt.js"></script>
 </body>
 </html>

@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>รายงานการชำระเงินรายเดือน - ระบบจัดการเรียนพิเศษ</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        body { font-family: 'Sarabun', sans-serif; background-color: #f8fafc; }
+        .sidebar { background: #312e81; color: white; min-height: 100vh; padding-top: 20px; }
+        .sidebar a { color: #c7d2fe; text-decoration: none; padding: 12px 20px; display: block; font-weight: 600; transition: 0.3s; }
+        .sidebar a:hover, .sidebar a.active { color: white; background: #4338ca; border-left: 4px solid #818cf8; }
+        .card-box { background: white; border-radius: 15px; border: 1px solid #dee2e6; box-shadow: 0 4px 10px rgba(0,0,0,0.05); }
+        .table-custom th { background-color: #f1f5f9; color: #475569; }
+        #printArea { display: none; }
+
+        @page { size: A4 portrait; margin: 10mm 10mm; }
+        @media print {
+            body { background-color: white; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            #mainContent { display: none !important; }
+            #printArea { display: block !important; width: 100%; color: black; }
+            .rep-page { page-break-after: always; width: 100%; position: relative; }
+            .rep-page:last-child { page-break-after: auto; }
+            .print-table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 6px; }
+            .print-table th, .print-table td { border: 1px solid #000 !important; padding: 3px 5px !important; color: black; vertical-align: middle; }
+            .print-table th { font-weight: bold; text-align: center; }
+        }
+    </style>
+</head>
+<body>
+
+<script>if (sessionStorage.getItem('isSpLoggedIn') !== 'true') { window.location.href = 'index.html'; }</script>
+
+<div id="mainContent">
+<div class="container-fluid">
+    <div class="row">
+        <div class="col-md-2 sidebar d-none d-md-block">
+            <div class="text-center mb-4">
+                <i class="fas fa-book-reader fa-3x text-info mb-2"></i>
+                <h6 class="text-light fw-bold">SPStudents</h6>
+                <small class="text-indigo-200">เรียนพิเศษ ศพด.ทับกวาง</small>
+            </div>
+            <a href="sp_dashboard.html"><i class="fas fa-list-alt me-2"></i> จัดการนักเรียน</a>
+            <a href="sp_report.html" class="active"><i class="fas fa-file-pdf me-2"></i> รายงานการชำระเงิน</a>
+            <hr class="text-secondary">
+            <a href="#" onclick="logout()" class="text-danger"><i class="fas fa-sign-out-alt me-2"></i> ออกจากระบบ</a>
+        </div>
+
+        <div class="col-md-10 p-4">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h3 class="fw-bold" style="color: #4f46e5;"><i class="fas fa-file-invoice-dollar"></i> รายงานสรุปการชำระเงินรายเดือน</h3>
+                <a href="sp_dashboard.html" class="btn btn-outline-secondary btn-sm d-md-none"><i class="fas fa-arrow-left"></i> กลับ</a>
+            </div>
+
+            <div class="card-box p-4 mb-4" style="border-top: 4px solid #4f46e5;">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">ประจำเดือน:</label>
+                        <select id="repMonth" class="form-select" onchange="renderPreview()">
+                            <option value="">กำลังโหลด...</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">สถานะที่แสดง:</label>
+                        <select id="repStatus" class="form-select" onchange="renderPreview()">
+                            <option value="all">ทั้งหมด (ชำระแล้ว + ยังไม่ชำระ)</option>
+                            <option value="paid">เฉพาะที่ชำระแล้ว</option>
+                            <option value="unpaid">เฉพาะที่ยังไม่ชำระ</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4 d-grid gap-2">
+                        <button id="btnPrint" class="btn btn-danger w-100 fw-bold" onclick="printReport()" disabled>
+                            <i class="fas fa-print"></i> พิมพ์ / บันทึกเป็น PDF
+                        </button>
+                        <button id="btnReceipts" class="btn btn-outline-primary w-100 fw-bold" onclick="printAllReceipts()" disabled>
+                            <i class="fas fa-receipt"></i> พิมพ์ใบเสร็จทุกคนที่ชำระแล้ว (<span id="paidCountLbl">0</span>)
+                        </button>
+                    </div>
+                </div>
+                <p class="text-muted small mt-3 mb-0">
+                    <i class="fas fa-info-circle"></i> รายงานนับจาก "ประจำเดือน" ล่าสุดที่บันทึกไว้ของนักเรียนแต่ละคน
+                    ถ้าต้องการเก็บเป็นไฟล์ ให้เลือกปลายทาง "บันทึกเป็น PDF" ในหน้าต่างพิมพ์
+                </p>
+            </div>
+
+            <div class="card-box p-4">
+                <h5 class="fw-bold mb-3">สรุปตามรอบเวลาเรียน</h5>
+                <div class="table-responsive mb-4">
+                    <table class="table table-bordered align-middle text-center table-custom mb-0">
+                        <thead><tr>
+                            <th class="text-start">รอบเวลาเรียน</th><th>ค่าเรียน/เดือน</th><th>จำนวนนักเรียน</th>
+                            <th>ชำระแล้ว (คน)</th><th>รับเงินแล้ว (บาท)</th><th>ยังไม่ชำระ (คน)</th><th>ค้างชำระ (บาท)</th>
+                        </tr></thead>
+                        <tbody id="summaryBody"><tr><td colspan="7" class="text-muted">กำลังโหลดข้อมูล...</td></tr></tbody>
+                    </table>
+                </div>
+                <h5 class="fw-bold mb-3">รายชื่อนักเรียน</h5>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle text-center table-custom mb-0" style="font-size: 15px;">
+                        <thead><tr>
+                            <th>ลำดับ</th><th>รหัส</th><th class="text-start">ชื่อ-สกุล</th><th>ระดับชั้น</th>
+                            <th>รอบเวลาเรียน</th><th>ค่าเรียน</th><th>สถานะ</th><th>วันที่ชำระ</th><th>ใบเสร็จ</th>
+                        </tr></thead>
+                        <tbody id="detailBody"><tr><td colspan="9" class="text-muted">กำลังโหลดข้อมูล...</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+</div>
+
+<div id="printArea"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script>
+    const scriptURL = 'https://script.google.com/macros/s/AKfycbyagDKJpTH0NTnHhMsHUtZmuhNk8AlyeeTBPa90xR9ezHdp9mncc1jf2GrP5b9TjD9dSQ/exec';
+    const spUserName = sessionStorage.getItem('spUserName') || '';
+    const THAI_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+    const CLASS_WEIGHT = { "เตรียมอนุบาล": 1, "อนุบาล 1": 2, "อนุบาล 2": 3, "อนุบาล 3": 4 };
+
+    // ช่องลงชื่อท้ายรายงาน (แก้ชื่อ/ตำแหน่งผู้อำนวยการได้ที่นี่)
+    const DIRECTOR_NAME = 'นางสุจินดา จักรพล';
+    const DIRECTOR_POSITION = 'ครูวิทยฐานะชำนาญการ<br>รักษาการในตำแหน่งผู้อำนวยการศูนย์พัฒนาเด็กเล็ก (ป่าไผ่)';
+
+    let allStudents = [];
+    let currentRows = [];
+    let schoolNameText = 'ศูนย์พัฒนาเด็กเล็กเทศบาลเมืองทับกวาง (ป่าไผ่)';
+    let schoolLogoUrl = '';
+
+    function logout() { sessionStorage.clear(); window.location.href = 'index.html'; }
+
+    const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const money = n => Number(n || 0).toLocaleString('th-TH');
+
+    // "ธันวาคม 2569" / "'ธันวาคม 2569" / วันที่แบบ ISO → "ธันวาคม 2569"
+    function normalizeMonth(val) {
+        let s = String(val || '').replace(/'/g, '').trim();
+        if (!s || s === '-') return '';
+        if (s.includes('T') || /^\d{4}-\d{2}/.test(s)) {
+            const d = new Date(s);
+            if (!isNaN(d.getTime())) {
+                let y = d.getFullYear(); if (y < 2500) y += 543;
+                return `${THAI_MONTHS[d.getMonth()]} ${y}`;
+            }
+        }
+        return s.replace(/\s+/g, ' ');
+    }
+
+    // ใช้เรียงเดือน: คืนค่า (ปี*12 + เดือน) หรือ -1 ถ้าอ่านไม่ออก
+    function monthKey(m) {
+        const p = m.split(' ');
+        const idx = THAI_MONTHS.indexOf(p[0]);
+        const y = parseInt(p[1], 10);
+        return (idx < 0 || isNaN(y)) ? -1 : y * 12 + idx;
+    }
+
+    function currentThaiMonth() {
+        const d = new Date();
+        return `${THAI_MONTHS[d.getMonth()]} ${d.getFullYear() + 543}`;
+    }
+
+    // รอบ 17:00-18:00 ราคา 500 บ. (ระเบียนเก่าใน Sheet บันทึกเป็น "(600 บ.)")
+    function fixSlot(slot) { return String(slot || '').replace(/(17:00\s*-\s*18:00\s*)\(600\s*บ\.?\)/, '$1(500 บ.)'); }
+
+    // ราคาเดียวกับหน้าแดชบอร์ด (อ่านจากชื่อรอบเวลา เช่น "(400 บ.)")
+    function priceOf(slot) {
+        const s = fixSlot(slot);
+        const m = s.match(/\((\d+)\s*บ/);
+        if (m) return parseInt(m[1], 10);
+        if (s.includes('400')) return 400;
+        if (s.includes('500')) return 500;
+        if (s.includes('600')) return 600;
+        return 0;
+    }
+
+    function formatPayDate(val) {
+        let s = String(val || '').replace(/'/g, '').trim();
+        if (!s || s === '-') return '-';
+        if (s.includes('T')) {
+            const d = new Date(s);
+            if (!isNaN(d.getTime())) {
+                let y = d.getFullYear(); if (y < 2500) y += 543;
+                return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${y}`;
+            }
+        }
+        return s.split(' ')[0];
+    }
+
+    function displayClass(s) {
+        let c = s.ClassLevel || '-';
+        if (s.Room && s.Room !== '-' && s.Room !== '') c += `/${s.Room}`;
+        return c;
+    }
+
+    function slotOrder(slot) {
+        const s = String(slot || '');
+        if (s.includes('14:30 - 15:30')) return 1;
+        if (s.includes('17:00 - 18:00')) return 2;
+        if (s.includes('14:30 - 18:00')) return 3;
+        if (s.includes('ส.')) return 4;
+        return 9;
+    }
+
+    function buildMonthOptions() {
+        const months = new Set(allStudents.map(s => s._month).filter(Boolean));
+        months.add(currentThaiMonth());
+        const sorted = [...months].sort((a, b) => monthKey(b) - monthKey(a));
+        const cur = currentThaiMonth();
+        document.getElementById('repMonth').innerHTML = sorted.map(m => {
+            const n = allStudents.filter(s => s._month === m).length;
+            return `<option value="${esc(m)}" ${m === cur ? 'selected' : ''}>${esc(m)} (${n} คน)</option>`;
+        }).join('');
+    }
+
+    // ข้อมูลของเดือน/สถานะที่เลือก + สรุปตามรอบเวลา
+    function getReportData() {
+        const month = document.getElementById('repMonth').value;
+        const status = document.getElementById('repStatus').value;
+        const inMonth = allStudents.filter(s => s._month === month);
+
+        const slots = {};
+        const total = { count: 0, paid: 0, paidAmt: 0, unpaid: 0, unpaidAmt: 0, expected: 0 };
+        inMonth.forEach(s => {
+            const key = s.TimeSlot || '-';
+            if (!slots[key]) slots[key] = { slot: key, price: s._price, count: 0, paid: 0, paidAmt: 0, unpaid: 0, unpaidAmt: 0 };
+            const g = slots[key];
+            g.count++; total.count++; total.expected += s._price;
+            if (s._paid) { g.paid++; g.paidAmt += s._price; total.paid++; total.paidAmt += s._price; }
+            else { g.unpaid++; g.unpaidAmt += s._price; total.unpaid++; total.unpaidAmt += s._price; }
+        });
+        const slotRows = Object.values(slots).sort((a, b) => slotOrder(a.slot) - slotOrder(b.slot) || a.slot.localeCompare(b.slot));
+
+        const rows = inMonth
+            .filter(s => status === 'all' || (status === 'paid' ? s._paid : !s._paid))
+            .sort((a, b) => {
+                if (a._paid !== b._paid) return a._paid ? 1 : -1; // ค้างชำระขึ้นก่อน
+                const so = slotOrder(a.TimeSlot) - slotOrder(b.TimeSlot); if (so) return so;
+                const cw = (CLASS_WEIGHT[a.ClassLevel] || 99) - (CLASS_WEIGHT[b.ClassLevel] || 99); if (cw) return cw;
+                const r = String(a.Room || '').localeCompare(String(b.Room || '')); if (r) return r;
+                return String(a.FullName || '').localeCompare(String(b.FullName || ''), 'th');
+            });
+
+        return { month, status, slotRows, total, rows };
+    }
+
+    function statusHtml(s) {
+        return s._paid
+            ? '<span class="text-success fw-bold"><i class="fas fa-check"></i> ชำระแล้ว</span>'
+            : '<span class="text-danger fw-bold"><i class="fas fa-times"></i> ยังไม่ชำระ</span>';
+    }
+
+    function renderPreview() {
+        const { slotRows, total, rows } = getReportData();
+        const sb = document.getElementById('summaryBody');
+        if (!slotRows.length) {
+            sb.innerHTML = '<tr><td colspan="7" class="text-muted py-3">ไม่มีนักเรียนในเดือนนี้</td></tr>';
+        } else {
+            sb.innerHTML = slotRows.map(g => `<tr>
+                <td class="text-start fw-bold">${esc(g.slot)}</td><td>${money(g.price)}</td><td>${g.count}</td>
+                <td class="text-success fw-bold">${g.paid}</td><td class="text-success fw-bold">${money(g.paidAmt)}</td>
+                <td class="text-danger fw-bold">${g.unpaid}</td><td class="text-danger fw-bold">${money(g.unpaidAmt)}</td>
+            </tr>`).join('') + `<tr class="fw-bold" style="background:#eef2ff;">
+                <td class="text-start">รวมทั้งหมด</td><td>-</td><td>${total.count}</td>
+                <td class="text-success">${total.paid}</td><td class="text-success">${money(total.paidAmt)}</td>
+                <td class="text-danger">${total.unpaid}</td><td class="text-danger">${money(total.unpaidAmt)}</td>
+            </tr>`;
+        }
+
+        const db = document.getElementById('detailBody');
+        db.innerHTML = rows.length
+            ? rows.map((s, i) => `<tr>
+                <td>${i + 1}</td><td class="fw-bold text-secondary">${esc(s.StudentId)}</td>
+                <td class="text-start fw-bold">${esc(s.FullName)}${s.NickName ? ` <span class="text-primary fw-normal">(น้อง${esc(s.NickName)})</span>` : ''}</td>
+                <td>${esc(displayClass(s))}</td><td>${esc(s.TimeSlot || '-')}</td><td>${money(s._price)}</td>
+                <td>${statusHtml(s)}</td><td>${s._paid ? esc(formatPayDate(s.PaymentDate)) : '-'}</td>
+                <td>${s._paid ? `<button class="btn btn-sm btn-outline-primary" onclick="SPReceipt.openSingle(currentRows[${i}])" title="พิมพ์ใบเสร็จ"><i class="fas fa-receipt"></i></button>` : '-'}</td>
+            </tr>`).join('')
+            : '<tr><td colspan="9" class="text-muted py-3">ไม่มีรายชื่อตามเงื่อนไขที่เลือก</td></tr>';
+
+        document.getElementById('btnPrint').disabled = rows.length === 0;
+        currentRows = rows;
+        const paidInMonth = rows.filter(s => s._paid);
+        document.getElementById('paidCountLbl').innerText = paidInMonth.length;
+        document.getElementById('btnReceipts').disabled = paidInMonth.length === 0;
+    }
+
+    function signatureHtml() {
+        const maker = spUserName ? esc(spUserName) : '......................................';
+        return `<div style="display:flex;justify-content:space-between;margin-top:22px;font-size:12px;line-height:1.7;page-break-inside:avoid;">
+            <div style="width:46%;text-align:center;">(ลงชื่อ)....................................................<br>(${maker})<br>ตำแหน่ง ผู้จัดทำรายงาน / ครูผู้สอน</div>
+            <div style="width:46%;text-align:center;">(ลงชื่อ)....................................................<br>(${DIRECTOR_NAME})<br>ตำแหน่ง ${DIRECTOR_POSITION}</div>
+        </div>`;
+    }
+
+    function printAllReceipts() {
+        const list = currentRows.filter(s => s._paid);
+        if (!list.length) return;
+        Swal.fire({
+            icon: 'question', title: 'พิมพ์ใบเสร็จ ' + list.length + ' ใบ?',
+            text: 'พิมพ์เฉพาะต้นฉบับ หน้าละ 2 ใบ ใช้ยอดเงินตามรอบเวลาเรียน',
+            showCancelButton: true, confirmButtonText: 'พิมพ์', cancelButtonText: 'ยกเลิก', confirmButtonColor: '#4f46e5'
+        }).then(r => { if (r.isConfirmed) SPReceipt.printMany(list); });
+    }
+
+    function printReport() {
+        const { month, status, slotRows, total, rows } = getReportData();
+        if (!rows.length) return;
+        const statusLabel = { all: 'ทั้งหมด', paid: 'เฉพาะที่ชำระแล้ว', unpaid: 'เฉพาะที่ยังไม่ชำระ' }[status];
+        const now = new Date();
+        const printedAt = `${now.getDate()} ${THAI_MONTHS[now.getMonth()]} ${now.getFullYear() + 543} เวลา ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} น.`;
+        const logo = schoolLogoUrl ? `<img src="${esc(schoolLogoUrl)}" style="position:absolute;left:0;top:0;width:64px;height:64px;object-fit:cover;border-radius:50%;">` : '';
+        const header = (pageNo, pageCount) => `
+            <div class="text-center mb-2" style="position:relative;min-height:64px;">${logo}
+                <h5 class="fw-bold m-0">${esc(schoolNameText)}</h5>
+                <h4 class="fw-bold m-0" style="color:#4f46e5;">รายงานสรุปการชำระเงินค่าเรียนพิเศษ</h4>
+                <p class="m-0" style="font-size:13px;">ประจำเดือน <b>${esc(month)}</b> | แสดง: ${statusLabel}</p>
+                <span style="position:absolute;right:0;top:0;font-size:10px;color:#555;">หน้า ${pageNo}/${pageCount}</span>
+            </div>`;
+
+        const summaryTable = `
+            <table class="print-table">
+                <thead><tr style="background:#e0e7ff;">
+                    <th class="text-start">รอบเวลาเรียน</th><th width="11%">ค่าเรียน/เดือน</th><th width="10%">จำนวน (คน)</th>
+                    <th width="11%">ชำระแล้ว (คน)</th><th width="13%">รับเงินแล้ว (บาท)</th><th width="11%">ค้างชำระ (คน)</th><th width="13%">ค้างชำระ (บาท)</th>
+                </tr></thead><tbody>
+                ${slotRows.map(g => `<tr>
+                    <td>${esc(g.slot)}</td><td class="text-center">${money(g.price)}</td><td class="text-center">${g.count}</td>
+                    <td class="text-center">${g.paid}</td><td class="text-end">${money(g.paidAmt)}</td>
+                    <td class="text-center">${g.unpaid}</td><td class="text-end">${money(g.unpaidAmt)}</td></tr>`).join('')}
+                <tr style="background:#f1f5f9;font-weight:bold;">
+                    <td>รวมทั้งหมด</td><td class="text-center">-</td><td class="text-center">${total.count}</td>
+                    <td class="text-center">${total.paid}</td><td class="text-end">${money(total.paidAmt)}</td>
+                    <td class="text-center">${total.unpaid}</td><td class="text-end">${money(total.unpaidAmt)}</td></tr>
+                </tbody></table>
+            <p class="fw-bold mt-2 mb-1" style="font-size:12px;">
+                ยอดที่ต้องเก็บทั้งเดือน ${money(total.expected)} บาท | รับแล้ว ${money(total.paidAmt)} บาท
+                (${total.expected ? Math.round(total.paidAmt / total.expected * 100) : 0}%) | ค้างชำระ ${money(total.unpaidAmt)} บาท
+            </p>`;
+
+        const detailHead = `<table class="print-table"><thead><tr style="background:#e0e7ff;">
+            <th width="5%">ลำดับ</th><th width="8%">รหัส</th><th class="text-start">ชื่อ-นามสกุล</th><th width="11%">ระดับชั้น</th>
+            <th width="23%">รอบเวลาเรียน</th><th width="7%">ค่าเรียน</th><th width="10%">สถานะ</th><th width="10%">วันที่ชำระ</th>
+        </tr></thead><tbody>`;
+        const detailRow = (s, n) => `<tr>
+            <td class="text-center">${n}</td><td class="text-center">${esc(s.StudentId)}</td>
+            <td>${esc(String(s.FullName || '').replace(/^เด็กชาย/, 'ด.ช. ').replace(/^เด็กหญิง/, 'ด.ญ. '))}${s.NickName ? ` (${esc(s.NickName)})` : ''}</td>
+            <td class="text-center">${esc(displayClass(s))}</td><td>${esc(s.TimeSlot || '-')}</td>
+            <td class="text-end">${money(s._price)}</td>
+            <td class="text-center" style="font-weight:bold;color:${s._paid ? '#15803d' : '#b91c1c'} !important;">${s._paid ? 'ชำระแล้ว' : 'ยังไม่ชำระ'}</td>
+            <td class="text-center">${s._paid ? esc(formatPayDate(s.PaymentDate)) : '-'}</td></tr>`;
+
+        // หน้าแรกมีตารางสรุป จึงใส่รายชื่อได้น้อยกว่าหน้าถัดไป
+        const FIRST = 22, NEXT = 34;
+        const chunks = [rows.slice(0, FIRST)];
+        for (let i = FIRST; i < rows.length; i += NEXT) chunks.push(rows.slice(i, i + NEXT));
+
+        let n = 0;
+        const html = chunks.map((chunk, pi) => {
+            const isLast = pi === chunks.length - 1;
+            return `<div class="rep-page">
+                ${header(pi + 1, chunks.length)}
+                ${pi === 0 ? summaryTable + '<p class="fw-bold mt-3 mb-0" style="font-size:13px;">รายชื่อนักเรียน</p>' : ''}
+                ${detailHead}${chunk.map(s => detailRow(s, ++n)).join('')}</tbody></table>
+                ${isLast ? signatureHtml() : ''}
+                <p class="text-end m-0 mt-2" style="font-size:9px;color:#666;">พิมพ์เมื่อ ${printedAt}</p>
+            </div>`;
+        }).join('');
+
+        document.getElementById('printArea').innerHTML = html;
+        setTimeout(() => {
+            window.print();
+            document.getElementById('printArea').innerHTML = '';
+        }, 400);
+    }
+
+    fetch(scriptURL + '?action=getSettings').then(r => r.json()).then(d => {
+        const st = (d && d.data) || {};
+        if (st.SchoolName) schoolNameText = st.SchoolName;
+        if (st.SchoolLogo) schoolLogoUrl = String(st.SchoolLogo).replace(/'/g, '');
+    }).catch(() => {});
+
+    fetch(scriptURL + '?action=getSpecialStudents')
+        .then(res => res.json())
+        .then(data => {
+            if (!Array.isArray(data)) { Swal.fire('ข้อผิดพลาด', (data && data.msg) || 'พบปัญหาการดึงข้อมูล', 'error'); return; }
+            allStudents = data.map(s => Object.assign({}, s, {
+                TimeSlot: fixSlot(s.TimeSlot),
+                _month: normalizeMonth(s.PaymentMonth),
+                _price: priceOf(s.TimeSlot),
+                _paid: s.PaymentStatus === 'ชำระแล้ว'
+            }));
+            buildMonthOptions();
+            renderPreview();
+        })
+        .catch(err => {
+            console.error('Fetch Error:', err);
+            Swal.fire('ข้อผิดพลาด', 'โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่', 'error');
+        });
+</script>
+<script src="receipt.js"></script>
+</body>
+</html>
