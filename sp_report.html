@@ -300,7 +300,7 @@
         if (!list.length) return;
         Swal.fire({
             icon: 'question', title: 'พิมพ์ใบเสร็จ ' + list.length + ' ใบ?',
-            text: 'พิมพ์เฉพาะต้นฉบับ หน้าละ 2 ใบ ใช้ยอดเงินตามรอบเวลาเรียน',
+            text: 'รายการที่ยังไม่มีใบเสร็จจะได้เลขที่ใหม่ (ยอดเงินตามรอบเวลาเรียน) ส่วนที่ออกแล้วจะพิมพ์ซ้ำใบเดิม · พิมพ์เฉพาะต้นฉบับ หน้าละ 2 ใบ',
             showCancelButton: true, confirmButtonText: 'พิมพ์', cancelButtonText: 'ยกเลิก', confirmButtonColor: '#4f46e5'
         }).then(r => { if (r.isConfirmed) SPReceipt.printMany(list); });
     }

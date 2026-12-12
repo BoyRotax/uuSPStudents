@@ -7,9 +7,9 @@
  */
 (function () {
     // ===== ตั้งค่าใบเสร็จ (แก้ได้ที่นี่) =====
+    // เลขที่ใบเสร็จออกโดย Apps Script (ชีต SpecialReceipts) รันต่อเนื่องรายปี เช่น SP2569-0001
     const RECEIPT_TITLE = 'ใบเสร็จรับเงิน';
     const RECEIPT_SUBTITLE = 'ค่าเรียนพิเศษ';
-    const RECEIPT_PREFIX = 'SP';
 
     const THAI_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
     const THAI_MONTHS_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
@@ -92,23 +92,10 @@
         return 0;
     }
 
-    function slotCode(slot) {
-        const s = String(slot || '');
-        if (s.includes('14:30 - 15:30')) return 1;
-        if (s.includes('17:00 - 18:00')) return 2;
-        if (s.includes('14:30 - 18:00')) return 3;
-        if (s.includes('ส.')) return 4;
-        return 9;
-    }
-
-    // เลขที่ใบเสร็จแบบคงที่: SP + ปีพ.ศ.2หลัก + เดือน2หลัก - รหัสนักเรียน - รหัสรอบ (พิมพ์ซ้ำได้เลขเดิม)
-    function receiptNo(s) {
-        const m = monthOf(s).split(' ');
-        const mi = THAI_MONTHS.indexOf(m[0]);
-        const y = parseInt(m[1], 10);
-        const ym = (mi >= 0 && !isNaN(y)) ? String(y).slice(-2) + String(mi + 1).padStart(2, '0') : '0000';
-        const id = String(s.StudentId || '').trim() || String(s.FullName || 'X').replace(/\s+/g, '').slice(0, 6);
-        return `${RECEIPT_PREFIX}${ym}-${id}-${slotCode(s.TimeSlot)}`;
+    // คีย์เดียวกับฝั่ง Apps Script: รหัสนักเรียน | รอบเวลา (ไม่รวมราคา) | เดือน
+    function receiptKey(s) {
+        const slot = String(s.TimeSlot || '').replace(/'/g, '').replace(/\(\s*\d+\s*บ\.?\s*\)/g, '').replace(/\s+/g, ' ').trim();
+        return `${String(s.StudentId || '').trim()}|${slot}|${monthOf(s)}`;
     }
 
     function classText(s) {
@@ -135,7 +122,7 @@
                 <div style="font-size:13px;">${RECEIPT_SUBTITLE}</div>
             </div>
             <div style="display:flex;justify-content:space-between;font-size:13px;margin-top:6px;">
-                <div>เลขที่: <b>${esc(receiptNo(s))}</b></div>
+                <div>เลขที่: <b>${esc(opt.receiptNo || '-')}</b></div>
                 <div>วันที่: <b>${thaiDate(d)}</b></div>
             </div>
             <div style="font-size:13px;line-height:1.8;margin-top:4px;">
@@ -212,20 +199,73 @@
 
     const receiverName = () => sessionStorage.getItem('spUserName') || '';
     const defaultMethod = s => (s.SlipUrl && String(s.SlipUrl).trim() !== '' && s.SlipUrl !== '-') ? 'transfer' : '';
+    const apiUrl = () => window.SP_SCRIPT_URL || (typeof scriptURL !== 'undefined' ? scriptURL : '');
+    const methodLabel = m => m === 'cash' ? 'เงินสด' : m === 'transfer' ? 'โอนเงิน / พร้อมเพย์' : 'ไม่ระบุ';
+    const NEED_UPDATE_MSG = 'ระบบหลังบ้านยังไม่รองรับเลขที่ใบเสร็จแบบรันต่อเนื่อง กรุณาอัปเดต Apps Script (Code.gs) และ Deploy เวอร์ชันใหม่ก่อน';
 
-    // ใบเสร็จรายคน: ยืนยันยอดเงิน วิธีชำระ แล้วพิมพ์ ต้นฉบับ + สำเนา
+    function apiError(d) {
+        const msg = (d && (d.msg || d.message)) || 'ไม่ทราบสาเหตุ';
+        return /Invalid Action/i.test(msg) ? NEED_UPDATE_MSG : msg;
+    }
+
+    // ดึงทะเบียนใบเสร็จทั้งหมด → Map(คีย์ → ใบเสร็จ)
+    async function loadIssued() {
+        const res = await fetch(apiUrl() + '?action=getSpecialReceipts');
+        const d = await res.json();
+        if (!d || d.status !== 'success') throw new Error(apiError(d));
+        const map = new Map();
+        (d.data || []).forEach(r => map.set(receiptKey({ StudentId: r.StudentId, TimeSlot: r.TimeSlot, PaymentMonth: r.PaymentMonth }), r));
+        return map;
+    }
+
+    // ขอเลขที่ใบเสร็จจาก Apps Script (รายการที่เคยออกแล้วจะได้ใบเดิมกลับมา)
+    async function issue(list, optFor) {
+        const items = list.map(s => {
+            const o = optFor(s);
+            const pd = payDateOf(s);
+            return {
+                studentId: s.StudentId, fullName: s.FullName, timeSlot: s.TimeSlot, paymentMonth: monthOf(s),
+                amount: o.amount, method: o.method, receiver: o.receiver, paymentDate: pd ? thaiDate(pd) : ''
+            };
+        });
+        const res = await fetch(apiUrl(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'action=issueSpecialReceipts&data=' + encodeURIComponent(JSON.stringify({ items }))
+        });
+        const d = await res.json();
+        if (!d || d.status !== 'success' || !Array.isArray(d.data) || d.data.length !== list.length) throw new Error(apiError(d));
+        return d.data;
+    }
+
+    const recordOpt = (r, copyLabel) => ({
+        receiptNo: r.ReceiptNo, amount: Number(r.Amount) || 0, method: r.Method || '', receiver: r.Receiver || '', copyLabel
+    });
+
+    // ใบเสร็จรายคน: ยืนยันยอดเงิน วิธีชำระ → ขอเลขที่ → พิมพ์ ต้นฉบับ + สำเนา
     async function openSingle(s) {
         if (!s) return;
         if (s.PaymentStatus !== 'ชำระแล้ว') {
             const ok = await Swal.fire({ icon: 'warning', title: 'ยังไม่ได้บันทึกว่าชำระแล้ว', text: 'ต้องการออกใบเสร็จให้รายการนี้ต่อหรือไม่?', showCancelButton: true, confirmButtonText: 'ออกใบเสร็จ', cancelButtonText: 'ยกเลิก' });
             if (!ok.isConfirmed) return;
         }
+
+        Swal.fire({ title: 'กำลังตรวจสอบทะเบียนใบเสร็จ...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        let old;
+        try { old = (await loadIssued()).get(receiptKey(s)); }
+        catch (e) { Swal.fire('ออกใบเสร็จไม่ได้', e.message, 'error'); return; }
+
         const method = defaultMethod(s) || 'cash';
-        const r = await Swal.fire({
-            title: '<i class="fas fa-receipt"></i> พิมพ์ใบเสร็จ',
-            html: `<div class="text-start" style="font-size:15px;">
-                <p class="mb-2"><b>${esc(s.FullName)}</b><br><small class="text-muted">${esc(fixSlot(s.TimeSlot) || '-')} | ประจำเดือน ${esc(monthOf(s) || '-')}</small></p>
-                <p class="mb-2 small">เลขที่: <b>${esc(receiptNo(s))}</b></p>
+        const head = `<p class="mb-2"><b>${esc(s.FullName)}</b><br><small class="text-muted">${esc(fixSlot(s.TimeSlot) || '-')} | ประจำเดือน ${esc(monthOf(s) || '-')}</small></p>`;
+        const html = old
+            ? `<div class="text-start" style="font-size:15px;">${head}
+                <div class="alert alert-info py-2 mb-0">
+                    <i class="fas fa-info-circle"></i> ออกใบเสร็จรายการนี้ไปแล้ว จะพิมพ์ซ้ำใบเดิม<br>
+                    เลขที่ <b>${esc(old.ReceiptNo)}</b> (ออกเมื่อ ${esc(old.IssuedAt || '-')})<br>
+                    จำนวนเงิน <b>${money(old.Amount)}</b> บาท | ชำระโดย ${methodLabel(old.Method)}
+                </div></div>`
+            : `<div class="text-start" style="font-size:15px;">${head}
+                <p class="mb-2 small text-muted"><i class="fas fa-hashtag"></i> เลขที่ใบเสร็จจะออกให้อัตโนมัติ (รันต่อเนื่อง) เมื่อกดพิมพ์</p>
                 <label class="form-label fw-bold mb-1">จำนวนเงิน (บาท)</label>
                 <input id="sprAmount" type="number" min="0" step="1" class="form-control mb-3" value="${priceOf(s.TimeSlot)}">
                 <label class="form-label fw-bold mb-1">ชำระโดย</label>
@@ -235,42 +275,59 @@
                 </select>
                 <label class="form-label fw-bold mb-1">ชื่อผู้รับเงิน</label>
                 <input id="sprReceiver" type="text" class="form-control" value="${esc(receiverName())}" placeholder="เว้นว่างเพื่อเขียนด้วยมือ">
-            </div>`,
+            </div>`;
+
+        const r = await Swal.fire({
+            title: '<i class="fas fa-receipt"></i> ' + (old ? 'พิมพ์ใบเสร็จซ้ำ' : 'ออกใบเสร็จ'),
+            html,
             showCancelButton: true,
-            confirmButtonText: '<i class="fas fa-print"></i> พิมพ์',
+            confirmButtonText: '<i class="fas fa-print"></i> ' + (old ? 'พิมพ์ซ้ำ' : 'ออกเลขที่และพิมพ์'),
             cancelButtonText: 'ยกเลิก',
             confirmButtonColor: '#4f46e5',
             focusConfirm: false,
-            preConfirm: () => {
-                const amount = parseFloat(document.getElementById('sprAmount').value);
-                if (isNaN(amount) || amount <= 0) { Swal.showValidationMessage('กรุณาใส่จำนวนเงินให้ถูกต้อง'); return false; }
-                return { amount, method: document.getElementById('sprMethod').value, receiver: document.getElementById('sprReceiver').value.trim() };
+            showLoaderOnConfirm: true,
+            allowOutsideClick: () => !Swal.isLoading(),
+            preConfirm: async () => {
+                let opt = {};
+                if (!old) {
+                    const amount = parseFloat(document.getElementById('sprAmount').value);
+                    if (isNaN(amount) || amount <= 0) { Swal.showValidationMessage('กรุณาใส่จำนวนเงินให้ถูกต้อง'); return false; }
+                    opt = { amount, method: document.getElementById('sprMethod').value, receiver: document.getElementById('sprReceiver').value.trim() };
+                }
+                try { return (await issue([s], () => opt))[0]; }
+                catch (e) { Swal.showValidationMessage(e.message); return false; }
             }
         });
-        if (!r.isConfirmed) return;
-        const opt = r.value;
-        runPrint([
-            receiptHtml(s, Object.assign({}, opt, { copyLabel: 'ต้นฉบับ' })),
-            receiptHtml(s, Object.assign({}, opt, { copyLabel: 'สำเนา' }))
-        ]);
+        if (!r.isConfirmed || !r.value) return;
+        const rec = r.value;
+        runPrint([receiptHtml(s, recordOpt(rec, 'ต้นฉบับ')), receiptHtml(s, recordOpt(rec, 'สำเนา'))]);
     }
 
-    // ใบเสร็จหลายคน (ต้นฉบับ) หน้าละ 2 ใบ ใช้ยอดเงินตามรอบเวลา
-    function printMany(list) {
+    // ใบเสร็จหลายคน (ต้นฉบับ) หน้าละ 2 ใบ: ออกเลขที่ให้รายการใหม่ ยอดเงินตามรอบเวลา, รายการเดิมพิมพ์ซ้ำ
+    async function printMany(list) {
         if (!list || !list.length) return;
         const receiver = receiverName();
-        runPrint(list.map(s => receiptHtml(s, { amount: priceOf(s.TimeSlot), method: defaultMethod(s), receiver, copyLabel: 'ต้นฉบับ' })));
+        Swal.fire({ title: 'กำลังออกเลขที่ใบเสร็จ...', text: `${list.length} รายการ`, allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        let recs;
+        try { recs = await issue(list, s => ({ amount: priceOf(s.TimeSlot), method: defaultMethod(s), receiver })); }
+        catch (e) { Swal.fire('ออกใบเสร็จไม่ได้', e.message, 'error'); return; }
+        const fresh = recs.filter(r => !r.reprint).length;
+        await Swal.fire({
+            icon: 'success', title: 'พร้อมพิมพ์ ' + recs.length + ' ใบ',
+            html: `ออกเลขที่ใหม่ <b>${fresh}</b> ใบ | พิมพ์ซ้ำใบเดิม <b>${recs.length - fresh}</b> ใบ`,
+            confirmButtonText: '<i class="fas fa-print"></i> พิมพ์', confirmButtonColor: '#4f46e5'
+        });
+        runPrint(list.map((s, i) => receiptHtml(s, recordOpt(recs[i], 'ต้นฉบับ'))));
     }
 
     // โหลดชื่อ/โลโก้ศูนย์จากหน้าตั้งค่า
-    const url = window.SP_SCRIPT_URL || (typeof scriptURL !== 'undefined' ? scriptURL : '');
-    if (url) {
-        fetch(url + '?action=getSettings').then(r => r.json()).then(d => {
+    if (apiUrl()) {
+        fetch(apiUrl() + '?action=getSettings').then(r => r.json()).then(d => {
             const st = (d && d.data) || {};
             if (st.SchoolName) schoolName = st.SchoolName;
             if (st.SchoolLogo) schoolLogo = String(st.SchoolLogo).replace(/'/g, '');
         }).catch(() => {});
     }
 
-    window.SPReceipt = { openSingle, printMany, bahtText, receiptNo, priceOf };
+    window.SPReceipt = { openSingle, printMany, bahtText, priceOf };
 })();
