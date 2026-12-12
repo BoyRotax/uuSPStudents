@@ -80,7 +80,8 @@
                     </div>
                 </div>
                 <p class="text-muted small mt-3 mb-0">
-                    <i class="fas fa-info-circle"></i> รายงานนับจาก "ประจำเดือน" ล่าสุดที่บันทึกไว้ของนักเรียนแต่ละคน
+                    <i class="fas fa-info-circle"></i> แสดงนักเรียนทุกคนที่ลงทะเบียนแล้วในเดือนที่เลือก: ใครที่ "ประจำเดือน" ล่าสุดยังไม่ถึงเดือนนี้จะนับเป็นค้างชำระ
+                    ใครที่บันทึกเดือนถัดไปแล้วจะนับเป็นชำระแล้ว (มีเครื่องหมาย *)
                     ถ้าต้องการเก็บเป็นไฟล์ ให้เลือกปลายทาง "บันทึกเป็น PDF" ในหน้าต่างพิมพ์
                 </p>
             </div>
@@ -96,6 +97,7 @@
                         <tbody id="summaryBody"><tr><td colspan="7" class="text-muted">กำลังโหลดข้อมูล...</td></tr></tbody>
                     </table>
                 </div>
+                <p id="totalsNote" class="small text-muted mt-n2 mb-4"></p>
                 <h5 class="fw-bold mb-3">รายชื่อนักเรียน</h5>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle text-center table-custom mb-0" style="font-size: 15px;">
@@ -119,13 +121,13 @@
     const scriptURL = 'https://script.google.com/macros/s/AKfycbyagDKJpTH0NTnHhMsHUtZmuhNk8AlyeeTBPa90xR9ezHdp9mncc1jf2GrP5b9TjD9dSQ/exec';
     const spUserName = sessionStorage.getItem('spUserName') || '';
     const THAI_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+    const THAI_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
     const CLASS_WEIGHT = { "เตรียมอนุบาล": 1, "อนุบาล 1": 2, "อนุบาล 2": 3, "อนุบาล 3": 4 };
 
     // ช่องลงชื่อท้ายรายงาน (แก้ชื่อ/ตำแหน่งผู้อำนวยการได้ที่นี่)
     const DIRECTOR_NAME = 'นางสุจินดา จักรพล';
     const DIRECTOR_POSITION = 'ครูวิทยฐานะชำนาญการ<br>รักษาการในตำแหน่งผู้อำนวยการศูนย์พัฒนาเด็กเล็ก (ป่าไผ่)';
 
-    const ALL_MONTHS = '__all__';
     let allStudents = [];
     let currentRows = [];
     let schoolNameText = 'ศูนย์พัฒนาเด็กเล็กเทศบาลเมืองทับกวาง (ป่าไผ่)';
@@ -205,35 +207,77 @@
         return 9;
     }
 
+    const keyToMonth = k => `${THAI_MONTHS[k % 12]} ${Math.floor(k / 12)}`;
+    const shortMonth = m => { const p = String(m || '').split(' '); const i = THAI_MONTHS.indexOf(p[0]); return i < 0 ? (m || '-') : `${THAI_SHORT[i]} ${p[1] || ''}`.trim(); };
+
+    // เดือนที่ลงทะเบียน (จากคอลัมน์ Timestamp: ISO หรือ dd/MM/yyyy) → monthKey หรือ -1
+    function enrollKeyOf(ts) {
+        const v = String(ts || '').replace(/'/g, '').trim();
+        if (!v) return -1;
+        if (v.includes('/')) {
+            const p = v.split(' ')[0].split('/');
+            let y = parseInt(p[2], 10), m = parseInt(p[1], 10) - 1;
+            if (isNaN(y) || isNaN(m)) return -1;
+            if (y < 2400) y += 543;
+            return y * 12 + m;
+        }
+        const d = new Date(v);
+        return isNaN(d.getTime()) ? -1 : (d.getFullYear() + 543) * 12 + d.getMonth();
+    }
+
+    // สถานะของนักเรียน 1 คน ในเดือน mk (Sheet เก็บแค่เดือนล่าสุดต่อคน จึงอนุมานดังนี้)
+    //  - เดือนล่าสุด = เดือนนี้  → ตามสถานะที่บันทึก
+    //  - เดือนล่าสุด > เดือนนี้  → ถือว่าชำระแล้ว (มีการขึ้นเดือนถัดไปแล้ว)  แสดงเป็น "ชำระแล้ว*"
+    //  - เดือนล่าสุด < เดือนนี้  → ค้างชำระ และนับจำนวนเดือนที่ค้างสะสม
+    function monthRow(s, mk) {
+        const latest = s._latestKey;
+        let kind, owed = 0;
+        if (latest < 0 || latest === mk) { kind = s._paidLatest ? 'paid' : 'unpaid'; owed = s._paidLatest ? 0 : 1; }
+        else if (latest > mk) { kind = 'presumed'; }
+        else { kind = 'unpaid'; owed = mk - latest + (s._paidLatest ? 0 : 1); }
+        return Object.assign({}, s, {
+            PaymentMonth: keyToMonth(mk),
+            PaymentStatus: kind === 'unpaid' ? 'ยังไม่ชำระ' : 'ชำระแล้ว',
+            PaymentDate: kind === 'paid' ? s.PaymentDate : '',
+            _paid: kind !== 'unpaid', _presumed: kind === 'presumed', _exact: kind === 'paid',
+            _owed: owed, _owedAmt: owed * s._price
+        });
+    }
+
+    function rowsForMonth(mk) {
+        return allStudents.filter(s => s._startKey < 0 || s._startKey <= mk).map(s => monthRow(s, mk));
+    }
+
     function buildMonthOptions() {
-        const months = new Set(allStudents.map(s => s._month).filter(Boolean));
-        months.add(currentThaiMonth());
-        const sorted = [...months].sort((a, b) => monthKey(b) - monthKey(a));
-        const cur = currentThaiMonth();
-        // ถ้าเดือนปัจจุบันยังไม่มีใคร ให้เปิดมาที่ "ทุกเดือน" เพื่อเห็นนักเรียนครบทุกคน
-        const curCount = allStudents.filter(s => s._month === cur).length;
-        const sel = curCount ? cur : ALL_MONTHS;
-        document.getElementById('repMonth').innerHTML =
-            `<option value="${ALL_MONTHS}" ${sel === ALL_MONTHS ? 'selected' : ''}>ทุกเดือน (${allStudents.length} คน)</option>` +
-            sorted.map(m => {
-                const n = allStudents.filter(s => s._month === m).length;
-                return `<option value="${esc(m)}" ${m === sel ? 'selected' : ''}>${esc(m)} (${n} คน)</option>`;
-            }).join('');
+        const cur = monthKey(currentThaiMonth());
+        const starts = allStudents.map(s => s._startKey).filter(k => k >= 0);
+        const latests = allStudents.map(s => s._latestKey).filter(k => k >= 0);
+        const from = starts.length ? Math.min(...starts) : cur;
+        const to = Math.max(cur, ...latests);
+        let html = '';
+        for (let k = to; k >= from; k--) {
+            const rows = rowsForMonth(k);
+            const unpaid = rows.filter(r => !r._paid).length;
+            html += `<option value="${k}" ${k === cur ? 'selected' : ''}>${esc(keyToMonth(k))} (${rows.length} คน${unpaid ? `, ค้าง ${unpaid}` : ''})</option>`;
+        }
+        document.getElementById('repMonth').innerHTML = html;
     }
 
     // ข้อมูลของเดือน/สถานะที่เลือก + สรุปตามรอบเวลา
     function getReportData() {
-        const month = document.getElementById('repMonth').value;
+        const mk = parseInt(document.getElementById('repMonth').value, 10);
+        const month = keyToMonth(mk);
         const status = document.getElementById('repStatus').value;
-        const inMonth = month === ALL_MONTHS ? allStudents.slice() : allStudents.filter(s => s._month === month);
+        const inMonth = rowsForMonth(mk);
 
         const slots = {};
-        const total = { count: 0, paid: 0, paidAmt: 0, unpaid: 0, unpaidAmt: 0, expected: 0 };
+        const total = { count: 0, paid: 0, paidAmt: 0, unpaid: 0, unpaidAmt: 0, expected: 0, presumed: 0, owedAmt: 0 };
         inMonth.forEach(s => {
             const key = s.TimeSlot || '-';
             if (!slots[key]) slots[key] = { slot: key, price: s._price, count: 0, paid: 0, paidAmt: 0, unpaid: 0, unpaidAmt: 0 };
             const g = slots[key];
-            g.count++; total.count++; total.expected += s._price;
+            g.count++; total.count++; total.expected += s._price; total.owedAmt += s._owedAmt;
+            if (s._presumed) total.presumed++;
             if (s._paid) { g.paid++; g.paidAmt += s._price; total.paid++; total.paidAmt += s._price; }
             else { g.unpaid++; g.unpaidAmt += s._price; total.unpaid++; total.unpaidAmt += s._price; }
         });
@@ -243,24 +287,40 @@
             .filter(s => status === 'all' || (status === 'paid' ? s._paid : !s._paid))
             .sort((a, b) => {
                 if (a._paid !== b._paid) return a._paid ? 1 : -1; // ค้างชำระขึ้นก่อน
+                if (!a._paid && a._owed !== b._owed) return b._owed - a._owed; // ค้างนานขึ้นก่อน
                 const so = slotOrder(a.TimeSlot) - slotOrder(b.TimeSlot); if (so) return so;
                 const cw = (CLASS_WEIGHT[a.ClassLevel] || 99) - (CLASS_WEIGHT[b.ClassLevel] || 99); if (cw) return cw;
                 const r = String(a.Room || '').localeCompare(String(b.Room || '')); if (r) return r;
                 return String(a.FullName || '').localeCompare(String(b.FullName || ''), 'th');
             });
 
-        const monthLabel = month === ALL_MONTHS ? 'ทุกเดือน (เดือนล่าสุดที่บันทึกของแต่ละคน)' : month;
-        return { month, monthLabel, isAll: month === ALL_MONTHS, status, slotRows, total, rows };
+        return { month, status, slotRows, total, rows };
+    }
+
+    // ข้อความใต้สถานะ: ค้างกี่เดือน / อ้างอิงเดือนล่าสุด
+    function statusNote(s) {
+        if (s._presumed) return `บันทึกล่าสุด ${shortMonth(s._latest)}`;
+        if (!s._paid && s._owed > 1) return `ค้าง ${s._owed} เดือน (${money(s._owedAmt)} บ.)`;
+        return '';
     }
 
     function statusHtml(s) {
-        return s._paid
-            ? '<span class="text-success fw-bold"><i class="fas fa-check"></i> ชำระแล้ว</span>'
-            : '<span class="text-danger fw-bold"><i class="fas fa-times"></i> ยังไม่ชำระ</span>';
+        const note = statusNote(s);
+        return (s._paid
+            ? `<span class="text-success fw-bold"><i class="fas fa-check"></i> ชำระแล้ว${s._presumed ? '*' : ''}</span>`
+            : '<span class="text-danger fw-bold"><i class="fas fa-times"></i> ยังไม่ชำระ</span>')
+            + (note ? `<br><small class="${s._paid ? 'text-muted' : 'text-danger'}">${esc(note)}</small>` : '');
+    }
+
+    function totalsNoteText(t) {
+        let txt = '';
+        if (t.owedAmt > t.unpaidAmt) txt += `ยอดค้างสะสม (รวมเดือนก่อนหน้า) ${money(t.owedAmt)} บาท`;
+        if (t.presumed) txt += (txt ? ' · ' : '') + `* ${t.presumed} คน ถือว่าชำระแล้ว เพราะบันทึกเดือนถัดไปแล้ว (ไม่มีวันที่ชำระของเดือนนี้)`;
+        return txt;
     }
 
     function renderPreview() {
-        const { slotRows, total, rows, isAll } = getReportData();
+        const { slotRows, total, rows } = getReportData();
         const sb = document.getElementById('summaryBody');
         if (!slotRows.length) {
             sb.innerHTML = '<tr><td colspan="7" class="text-muted py-3">ไม่มีนักเรียนในเดือนนี้</td></tr>';
@@ -275,6 +335,7 @@
                 <td class="text-danger">${total.unpaid}</td><td class="text-danger">${money(total.unpaidAmt)}</td>
             </tr>`;
         }
+        document.getElementById('totalsNote').innerText = totalsNoteText(total);
 
         const db = document.getElementById('detailBody');
         db.innerHTML = rows.length
@@ -282,14 +343,14 @@
                 <td>${i + 1}</td><td class="fw-bold text-secondary">${esc(s.StudentId)}</td>
                 <td class="text-start fw-bold">${esc(s.FullName)}${s.NickName ? ` <span class="text-primary fw-normal">(น้อง${esc(s.NickName)})</span>` : ''}</td>
                 <td>${esc(displayClass(s))}</td><td>${esc(s.TimeSlot || '-')}</td><td>${money(s._price)}</td>
-                <td>${statusHtml(s)}${isAll ? `<br><small class="text-muted">${esc(s._month || '-')}</small>` : ''}</td><td>${s._paid ? esc(formatPayDate(s.PaymentDate)) : '-'}</td>
-                <td>${s._paid ? `<button class="btn btn-sm btn-outline-primary" onclick="SPReceipt.openSingle(currentRows[${i}])" title="พิมพ์ใบเสร็จ"><i class="fas fa-receipt"></i></button>` : '-'}</td>
+                <td>${statusHtml(s)}</td><td>${s._exact ? esc(formatPayDate(s.PaymentDate)) : '-'}</td>
+                <td>${s._exact ? `<button class="btn btn-sm btn-outline-primary" onclick="SPReceipt.openSingle(currentRows[${i}])" title="พิมพ์ใบเสร็จ"><i class="fas fa-receipt"></i></button>` : '-'}</td>
             </tr>`).join('')
             : '<tr><td colspan="9" class="text-muted py-3">ไม่มีรายชื่อตามเงื่อนไขที่เลือก</td></tr>';
 
         document.getElementById('btnPrint').disabled = rows.length === 0;
         currentRows = rows;
-        const paidInMonth = rows.filter(s => s._paid);
+        const paidInMonth = rows.filter(s => s._exact);
         document.getElementById('paidCountLbl').innerText = paidInMonth.length;
         document.getElementById('btnReceipts').disabled = paidInMonth.length === 0;
     }
@@ -303,7 +364,7 @@
     }
 
     function printAllReceipts() {
-        const list = currentRows.filter(s => s._paid);
+        const list = currentRows.filter(s => s._exact);
         if (!list.length) return;
         Swal.fire({
             icon: 'question', title: 'พิมพ์ใบเสร็จ ' + list.length + ' ใบ?',
@@ -313,7 +374,7 @@
     }
 
     function printReport() {
-        const { monthLabel, isAll, status, slotRows, total, rows } = getReportData();
+        const { month, status, slotRows, total, rows } = getReportData();
         if (!rows.length) return;
         const statusLabel = { all: 'ทั้งหมด', paid: 'เฉพาะที่ชำระแล้ว', unpaid: 'เฉพาะที่ยังไม่ชำระ' }[status];
         const now = new Date();
@@ -323,7 +384,7 @@
             <div class="text-center mb-2" style="position:relative;min-height:64px;">${logo}
                 <h5 class="fw-bold m-0">${esc(schoolNameText)}</h5>
                 <h4 class="fw-bold m-0" style="color:#4f46e5;">รายงานสรุปการชำระเงินค่าเรียนพิเศษ</h4>
-                <p class="m-0" style="font-size:13px;">ประจำเดือน <b>${esc(monthLabel)}</b> | แสดง: ${statusLabel}</p>
+                <p class="m-0" style="font-size:13px;">ประจำเดือน <b>${esc(month)}</b> | แสดง: ${statusLabel}</p>
                 <span style="position:absolute;right:0;top:0;font-size:10px;color:#555;">หน้า ${pageNo}/${pageCount}</span>
             </div>`;
 
@@ -343,9 +404,10 @@
                     <td class="text-center">${total.unpaid}</td><td class="text-end">${money(total.unpaidAmt)}</td></tr>
                 </tbody></table>
             <p class="fw-bold mt-2 mb-1" style="font-size:12px;">
-                ${isAll ? "ยอดรวมทั้งหมด" : "ยอดที่ต้องเก็บทั้งเดือน"} ${money(total.expected)} บาท | รับแล้ว ${money(total.paidAmt)} บาท
+                ยอดที่ต้องเก็บทั้งเดือน ${money(total.expected)} บาท | รับแล้ว ${money(total.paidAmt)} บาท
                 (${total.expected ? Math.round(total.paidAmt / total.expected * 100) : 0}%) | ค้างชำระ ${money(total.unpaidAmt)} บาท
-            </p>`;
+            </p>
+            ${totalsNoteText(total) ? `<p class="mb-1" style="font-size:10px;">${esc(totalsNoteText(total))}</p>` : ''}`;
 
         const detailHead = `<table class="print-table"><thead><tr style="background:#e0e7ff;">
             <th width="5%">ลำดับ</th><th width="8%">รหัส</th><th class="text-start">ชื่อ-นามสกุล</th><th width="11%">ระดับชั้น</th>
@@ -356,8 +418,8 @@
             <td>${esc(String(s.FullName || '').replace(/^เด็กชาย/, 'ด.ช. ').replace(/^เด็กหญิง/, 'ด.ญ. '))}${s.NickName ? ` (${esc(s.NickName)})` : ''}</td>
             <td class="text-center">${esc(displayClass(s))}</td><td>${esc(s.TimeSlot || '-')}</td>
             <td class="text-end">${money(s._price)}</td>
-            <td class="text-center" style="font-weight:bold;color:${s._paid ? '#15803d' : '#b91c1c'} !important;">${s._paid ? 'ชำระแล้ว' : 'ยังไม่ชำระ'}${isAll ? `<br><span style="font-weight:normal;font-size:9px;color:#000;">${esc(s._month || '-')}</span>` : ''}</td>
-            <td class="text-center">${s._paid ? esc(formatPayDate(s.PaymentDate)) : '-'}</td></tr>`;
+            <td class="text-center" style="font-weight:bold;color:${s._paid ? '#15803d' : '#b91c1c'} !important;">${s._paid ? 'ชำระแล้ว' + (s._presumed ? '*' : '') : 'ยังไม่ชำระ'}${statusNote(s) ? `<br><span style="font-weight:normal;font-size:9px;">${esc(statusNote(s))}</span>` : ''}</td>
+            <td class="text-center">${s._exact ? esc(formatPayDate(s.PaymentDate)) : '-'}</td></tr>`;
 
         // หน้าแรกมีตารางสรุป จึงใส่รายชื่อได้น้อยกว่าหน้าถัดไป
         const FIRST = 22, NEXT = 34;
@@ -393,12 +455,19 @@
         .then(res => res.json())
         .then(data => {
             if (!Array.isArray(data)) { Swal.fire('ข้อผิดพลาด', (data && data.msg) || 'พบปัญหาการดึงข้อมูล', 'error'); return; }
-            allStudents = data.map(s => Object.assign({}, s, {
-                TimeSlot: fixSlot(s.TimeSlot),
-                _month: normalizeMonth(s.PaymentMonth),
-                _price: priceOf(s.TimeSlot),
-                _paid: s.PaymentStatus === 'ชำระแล้ว'
-            }));
+            allStudents = data.map(s => {
+                const latestMonth = normalizeMonth(s.PaymentMonth);
+                const latestKey = latestMonth ? monthKey(latestMonth) : -1;
+                const enrollKey = enrollKeyOf(s.Timestamp);
+                // เริ่มนับตั้งแต่เดือนที่ลงทะเบียน (ถ้าเดือนล่าสุดเก่ากว่า ใช้เดือนล่าสุดแทน)
+                const startKey = enrollKey < 0 ? latestKey : (latestKey < 0 ? enrollKey : Math.min(enrollKey, latestKey));
+                return Object.assign({}, s, {
+                    TimeSlot: fixSlot(s.TimeSlot),
+                    _latest: latestMonth, _latestKey: latestKey, _startKey: startKey,
+                    _price: priceOf(s.TimeSlot),
+                    _paidLatest: s.PaymentStatus === 'ชำระแล้ว'
+                });
+            });
             buildMonthOptions();
             renderPreview();
         })
