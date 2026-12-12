@@ -70,9 +70,12 @@
                             <option value="unpaid">เฉพาะที่ยังไม่ชำระ</option>
                         </select>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-4 d-grid gap-2">
                         <button id="btnPrint" class="btn btn-danger w-100 fw-bold" onclick="printReport()" disabled>
                             <i class="fas fa-print"></i> พิมพ์ / บันทึกเป็น PDF
+                        </button>
+                        <button id="btnReceipts" class="btn btn-outline-primary w-100 fw-bold" onclick="printAllReceipts()" disabled>
+                            <i class="fas fa-receipt"></i> พิมพ์ใบเสร็จทุกคนที่ชำระแล้ว (<span id="paidCountLbl">0</span>)
                         </button>
                     </div>
                 </div>
@@ -98,9 +101,9 @@
                     <table class="table table-hover align-middle text-center table-custom mb-0" style="font-size: 15px;">
                         <thead><tr>
                             <th>ลำดับ</th><th>รหัส</th><th class="text-start">ชื่อ-สกุล</th><th>ระดับชั้น</th>
-                            <th>รอบเวลาเรียน</th><th>ค่าเรียน</th><th>สถานะ</th><th>วันที่ชำระ</th>
+                            <th>รอบเวลาเรียน</th><th>ค่าเรียน</th><th>สถานะ</th><th>วันที่ชำระ</th><th>ใบเสร็จ</th>
                         </tr></thead>
-                        <tbody id="detailBody"><tr><td colspan="8" class="text-muted">กำลังโหลดข้อมูล...</td></tr></tbody>
+                        <tbody id="detailBody"><tr><td colspan="9" class="text-muted">กำลังโหลดข้อมูล...</td></tr></tbody>
                     </table>
                 </div>
             </div>
@@ -123,6 +126,7 @@
     const DIRECTOR_POSITION = 'ครูวิทยฐานะชำนาญการ<br>รักษาการในตำแหน่งผู้อำนวยการศูนย์พัฒนาเด็กเล็ก (ป่าไผ่)';
 
     let allStudents = [];
+    let currentRows = [];
     let schoolNameText = 'ศูนย์พัฒนาเด็กเล็กเทศบาลเมืองทับกวาง (ป่าไผ่)';
     let schoolLogoUrl = '';
 
@@ -269,10 +273,15 @@
                 <td class="text-start fw-bold">${esc(s.FullName)}${s.NickName ? ` <span class="text-primary fw-normal">(น้อง${esc(s.NickName)})</span>` : ''}</td>
                 <td>${esc(displayClass(s))}</td><td>${esc(s.TimeSlot || '-')}</td><td>${money(s._price)}</td>
                 <td>${statusHtml(s)}</td><td>${s._paid ? esc(formatPayDate(s.PaymentDate)) : '-'}</td>
+                <td>${s._paid ? `<button class="btn btn-sm btn-outline-primary" onclick="SPReceipt.openSingle(currentRows[${i}])" title="พิมพ์ใบเสร็จ"><i class="fas fa-receipt"></i></button>` : '-'}</td>
             </tr>`).join('')
-            : '<tr><td colspan="8" class="text-muted py-3">ไม่มีรายชื่อตามเงื่อนไขที่เลือก</td></tr>';
+            : '<tr><td colspan="9" class="text-muted py-3">ไม่มีรายชื่อตามเงื่อนไขที่เลือก</td></tr>';
 
         document.getElementById('btnPrint').disabled = rows.length === 0;
+        currentRows = rows;
+        const paidInMonth = rows.filter(s => s._paid);
+        document.getElementById('paidCountLbl').innerText = paidInMonth.length;
+        document.getElementById('btnReceipts').disabled = paidInMonth.length === 0;
     }
 
     function signatureHtml() {
@@ -281,6 +290,16 @@
             <div style="width:46%;text-align:center;">(ลงชื่อ)....................................................<br>(${maker})<br>ตำแหน่ง ผู้จัดทำรายงาน / ครูผู้สอน</div>
             <div style="width:46%;text-align:center;">(ลงชื่อ)....................................................<br>(${DIRECTOR_NAME})<br>ตำแหน่ง ${DIRECTOR_POSITION}</div>
         </div>`;
+    }
+
+    function printAllReceipts() {
+        const list = currentRows.filter(s => s._paid);
+        if (!list.length) return;
+        Swal.fire({
+            icon: 'question', title: 'พิมพ์ใบเสร็จ ' + list.length + ' ใบ?',
+            text: 'พิมพ์เฉพาะต้นฉบับ หน้าละ 2 ใบ ใช้ยอดเงินตามรอบเวลาเรียน',
+            showCancelButton: true, confirmButtonText: 'พิมพ์', cancelButtonText: 'ยกเลิก', confirmButtonColor: '#4f46e5'
+        }).then(r => { if (r.isConfirmed) SPReceipt.printMany(list); });
     }
 
     function printReport() {
@@ -377,5 +396,6 @@
             Swal.fire('ข้อผิดพลาด', 'โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่', 'error');
         });
 </script>
+<script src="receipt.js"></script>
 </body>
 </html>

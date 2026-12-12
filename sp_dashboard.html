@@ -449,7 +449,8 @@
                         return String(a.FullName || "").localeCompare(String(b.FullName || ""));
                     });
 
-                    data.forEach(s => {
+                    window.spRows = data;
+                    data.forEach((s, rowIdx) => {
                         let price = 0;
                         if(s.TimeSlot && s.TimeSlot.includes('400')) price = 400;
                         else if(s.TimeSlot && s.TimeSlot.includes('500')) price = 500;
@@ -491,6 +492,8 @@
                         const slipBtn = s.SlipUrl && s.SlipUrl !== "" ? `<a href="${s.SlipUrl}" target="_blank" class="text-info fs-5" title="ดูสลิป"><i class="fas fa-file-invoice"></i></a>` : '-';
                         const manageBtn = `<button class="btn btn-sm btn-outline-success fw-bold" onclick="openEditPayment('${s.StudentId}', '${s.FullName}', '${s.PaymentMonth}', '${s.PaymentStatus}', '${s.TimeSlot}')"><i class="fas fa-edit"></i> จัดการ</button>`;
 
+                        const receiptBtn = `<button class="btn btn-sm btn-outline-primary fw-bold me-1" onclick="SPReceipt.openSingle(window.spRows[${rowIdx}])" title="พิมพ์ใบเสร็จ"><i class="fas fa-receipt"></i> ใบเสร็จ</button>`;
+
                         const rowUnpaidHtml = `
                             <tr>
                                 <td class="fw-bold text-secondary">${s.StudentId}</td>
@@ -514,7 +517,7 @@
                                 <td class="fw-bold">${formatMonth}</td>
                                 <td><span class="text-success fw-bold"><i class="fas fa-check"></i> ${formatPayDate}</span></td>
                                 <td>${slipBtn}</td>
-                                <td>${manageBtn}</td>
+                                <td class="text-nowrap">${receiptBtn}${manageBtn}</td>
                             </tr>
                         `;
 
@@ -673,5 +676,6 @@
         }).finally(() => { btn.innerHTML = '<i class="fas fa-save"></i> บันทึกข้อมูลเด็กภายนอก'; btn.disabled = false; });
     }
 </script>
+<script src="receipt.js"></script>
 </body>
 </html>
