@@ -79,8 +79,11 @@
 
     const thaiDate = d => `${d.getDate()} ${THAI_MONTHS[d.getMonth()]} ${d.getFullYear() + 543}`;
 
+    // รอบ 17:00-18:00 ราคา 500 บ. (ระเบียนเก่าใน Sheet บันทึกเป็น "(600 บ.)")
+    function fixSlot(slot) { return String(slot || '').replace(/(17:00\s*-\s*18:00\s*)\(600\s*บ\.?\)/, '$1(500 บ.)'); }
+
     function priceOf(slot) {
-        const s = String(slot || '');
+        const s = fixSlot(slot);
         const m = s.match(/\((\d+)\s*บ/);
         if (m) return parseInt(m[1], 10);
         if (s.includes('400')) return 400;
@@ -143,7 +146,7 @@
                 <thead><tr><th style="width:8%;">ลำดับ</th><th>รายการ</th><th style="width:22%;">จำนวนเงิน (บาท)</th></tr></thead>
                 <tbody>
                     <tr><td style="text-align:center;">1</td>
-                        <td>ค่าเรียนพิเศษ ประจำเดือน ${esc(month)}<br><span style="font-size:12px;">รอบเวลา: ${esc(s.TimeSlot || '-')}</span></td>
+                        <td>ค่าเรียนพิเศษ ประจำเดือน ${esc(month)}<br><span style="font-size:12px;">รอบเวลา: ${esc(fixSlot(s.TimeSlot) || '-')}</span></td>
                         <td style="text-align:right;">${money(amount)}</td></tr>
                     <tr><td colspan="2" style="text-align:right;font-weight:bold;">รวมเป็นเงิน</td><td style="text-align:right;font-weight:bold;">${money(amount)}</td></tr>
                     <tr><td colspan="3" style="text-align:center;background:#eef2ff;font-weight:bold;">( ${bahtText(amount)} )</td></tr>
@@ -221,7 +224,7 @@
         const r = await Swal.fire({
             title: '<i class="fas fa-receipt"></i> พิมพ์ใบเสร็จ',
             html: `<div class="text-start" style="font-size:15px;">
-                <p class="mb-2"><b>${esc(s.FullName)}</b><br><small class="text-muted">${esc(s.TimeSlot || '-')} | ประจำเดือน ${esc(monthOf(s) || '-')}</small></p>
+                <p class="mb-2"><b>${esc(s.FullName)}</b><br><small class="text-muted">${esc(fixSlot(s.TimeSlot) || '-')} | ประจำเดือน ${esc(monthOf(s) || '-')}</small></p>
                 <p class="mb-2 small">เลขที่: <b>${esc(receiptNo(s))}</b></p>
                 <label class="form-label fw-bold mb-1">จำนวนเงิน (บาท)</label>
                 <input id="sprAmount" type="number" min="0" step="1" class="form-control mb-3" value="${priceOf(s.TimeSlot)}">
