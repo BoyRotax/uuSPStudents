@@ -81,7 +81,7 @@
                 </div>
                 <p class="text-muted small mt-3 mb-0">
                     <i class="fas fa-info-circle"></i> แสดงนักเรียนทุกคนที่ลงทะเบียนแล้วในเดือนที่เลือก: ใครที่ "ประจำเดือน" ล่าสุดยังไม่ถึงเดือนนี้จะนับเป็นค้างชำระ
-                    ถ้ามีประวัติการชำระของเดือนนั้นจะใช้ประวัติจริง ถ้าไม่มีประวัติแต่บันทึกเดือนถัดไปแล้วจะนับเป็นชำระแล้ว (มีเครื่องหมาย *)
+                    ถ้ามีประวัติการชำระของเดือนนั้นจะใช้ประวัติจริง · ไม่นับค้างย้อนหลังก่อนเดือนที่เริ่มเก็บประวัติ (ถือว่าชำระแล้ว มีเครื่องหมาย *)
                     ถ้าต้องการเก็บเป็นไฟล์ ให้เลือกปลายทาง "บันทึกเป็น PDF" ในหน้าต่างพิมพ์
                 </p>
             </div>
@@ -230,9 +230,23 @@
     // คีย์รอบเวลา (ไม่รวมราคา) ใช้จับคู่กับประวัติการชำระ
     const slotKey = t => String(t || '').replace(/'/g, '').replace(/\(\s*\d+\s*บ\.?\s*\)/g, '').replace(/\s+/g, ' ').trim();
     let payLog = new Map(); // "รหัส|รอบ" → Map(monthKey → รายการล่าสุดของเดือนนั้น)
+    // เดือนที่เริ่มเก็บประวัติ: เดือนก่อนหน้านี้ไม่นับค้างย้อนหลัง (ถือว่าชำระแล้ว ยกเว้นมีบันทึกว่าค้างของเดือนนั้นเอง)
+    let historyStartKey = monthKey(currentThaiMonth());
 
     function buildPayLog(entries) {
         payLog = new Map();
+        // วันที่บันทึกรายการแรก ("dd/MM/พ.ศ. ...") = เดือนเริ่มเก็บประวัติ
+        let first = -1;
+        (entries || []).forEach(e => {
+            const p = String(e.LoggedAt || '').split(' ')[0].split('/');
+            if (p.length !== 3) return;
+            let y = parseInt(p[2], 10), m = parseInt(p[1], 10) - 1;
+            if (isNaN(y) || isNaN(m)) return;
+            if (y < 2400) y += 543;
+            const k = y * 12 + m;
+            if (first < 0 || k < first) first = k;
+        });
+        if (first >= 0) historyStartKey = first;
         (entries || []).forEach(e => {
             if (e.Action === 'ยกเลิกเรียน') return;
             const mk = monthKey(normalizeMonth(e.PaymentMonth));
@@ -246,13 +260,15 @@
     // สถานะของนักเรียน 1 คน ในเดือน mk
     //  1) เดือนล่าสุดในรายชื่อ = เดือนนี้      → ตามสถานะที่บันทึก
     //  2) มีประวัติการชำระของเดือนนี้          → ตามประวัติ (ชีต SpecialPaymentLog)
-    //  3) ไม่มีประวัติ และเดือนล่าสุด > เดือนนี้ → ถือว่าชำระแล้ว แสดงเป็น "ชำระแล้ว*"
+    //  3) ไม่มีประวัติ และเป็นเดือนก่อนเริ่มเก็บประวัติ → ถือว่าชำระแล้ว (ไม่นับค้างย้อนหลัง) แสดงเป็น "ชำระแล้ว*"
+    //     ไม่มีประวัติ และเดือนล่าสุด > เดือนนี้      → ถือว่าชำระแล้ว แสดงเป็น "ชำระแล้ว*"
     //  4) ไม่มีประวัติ และเดือนล่าสุด < เดือนนี้ → ค้างชำระ
     function statusAt(s, mk) {
         const latest = s._latestKey;
         if (latest < 0 || latest === mk) return { kind: s._paidLatest ? 'paid' : 'unpaid', date: s.PaymentDate, slip: s.SlipUrl };
         const e = s._log && s._log.get(mk);
         if (e) return { kind: e.PaymentStatus === 'ชำระแล้ว' ? 'paid' : 'unpaid', date: e.PaymentDate, slip: e.SlipUrl, fromLog: true };
+        if (mk < historyStartKey) return { kind: 'presumed' };
         return { kind: latest > mk ? 'presumed' : 'unpaid' };
     }
 
@@ -260,7 +276,8 @@
         const st = statusAt(s, mk);
         let owed = 0;
         if (st.kind === 'unpaid') {
-            const from = s._startKey >= 0 ? s._startKey : mk;
+            // นับค้างสะสมเฉพาะตั้งแต่เดือนเริ่มเก็บประวัติ (ไม่นับค้างย้อนหลัง)
+            const from = Math.max(s._startKey >= 0 ? s._startKey : mk, Math.min(historyStartKey, mk));
             for (let k = from; k <= mk; k++) if (statusAt(s, k).kind === 'unpaid') owed++;
             owed = Math.max(owed, 1);
         }
@@ -345,7 +362,7 @@
     function totalsNoteText(t) {
         let txt = '';
         if (t.owedAmt > t.unpaidAmt) txt += `ยอดค้างสะสม (รวมเดือนก่อนหน้า) ${money(t.owedAmt)} บาท`;
-        if (t.presumed) txt += (txt ? ' · ' : '') + `* ${t.presumed} คน ถือว่าชำระแล้ว เพราะบันทึกเดือนถัดไปแล้ว (ไม่มีวันที่ชำระของเดือนนี้)`;
+        if (t.presumed) txt += (txt ? ' · ' : '') + `* ${t.presumed} คน ถือว่าชำระแล้ว (เดือนก่อนเริ่มเก็บประวัติ ${keyToMonth(historyStartKey)} หรือบันทึกเดือนถัดไปแล้ว) ไม่มีวันที่ชำระของเดือนนี้`;
         return txt;
     }
 
