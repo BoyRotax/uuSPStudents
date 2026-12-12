@@ -124,9 +124,6 @@
     const THAI_SHORT = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
     const CLASS_WEIGHT = { "เตรียมอนุบาล": 1, "อนุบาล 1": 2, "อนุบาล 2": 3, "อนุบาล 3": 4 };
 
-    // ช่องลงชื่อท้ายรายงาน (แก้ชื่อ/ตำแหน่งผู้อำนวยการได้ที่นี่)
-    const DIRECTOR_NAME = 'นางสุจินดา จักรพล';
-    const DIRECTOR_POSITION = 'ครูวิทยฐานะชำนาญการ<br>รักษาการในตำแหน่งผู้อำนวยการศูนย์พัฒนาเด็กเล็ก (ป่าไผ่)';
 
     let allStudents = [];
     let currentRows = [];
@@ -404,9 +401,8 @@
 
     function signatureHtml() {
         const maker = spUserName ? esc(spUserName) : '......................................';
-        return `<div style="display:flex;justify-content:space-between;margin-top:22px;font-size:12px;line-height:1.7;page-break-inside:avoid;">
+        return `<div style="display:flex;justify-content:flex-end;margin-top:22px;font-size:12px;line-height:1.7;page-break-inside:avoid;">
             <div style="width:46%;text-align:center;">(ลงชื่อ)....................................................<br>(${maker})<br>ตำแหน่ง ผู้จัดทำรายงาน / ครูผู้สอน</div>
-            <div style="width:46%;text-align:center;">(ลงชื่อ)....................................................<br>(${DIRECTOR_NAME})<br>ตำแหน่ง ${DIRECTOR_POSITION}</div>
         </div>`;
     }
 
@@ -458,18 +454,18 @@
 
         const detailHead = `<table class="print-table"><thead><tr style="background:#e0e7ff;">
             <th width="5%">ลำดับ</th><th width="8%">รหัส</th><th class="text-start">ชื่อ-นามสกุล</th><th width="11%">ระดับชั้น</th>
-            <th width="23%">รอบเวลาเรียน</th><th width="7%">ค่าเรียน</th><th width="10%">สถานะ</th><th width="10%">วันที่ชำระ</th>
+            <th width="21%">รอบเวลาเรียน</th><th width="7%">ค่าเรียน</th><th width="12%">สถานะ</th><th width="10%">วันที่ชำระ</th>
         </tr></thead><tbody>`;
         const detailRow = (s, n) => `<tr>
             <td class="text-center">${n}</td><td class="text-center">${esc(s.StudentId)}</td>
             <td>${esc(String(s.FullName || '').replace(/^เด็กชาย/, 'ด.ช. ').replace(/^เด็กหญิง/, 'ด.ญ. '))}${s.NickName ? ` (${esc(s.NickName)})` : ''}</td>
-            <td class="text-center">${esc(displayClass(s))}</td><td>${esc(s.TimeSlot || '-')}</td>
+            <td class="text-center" style="white-space:nowrap;">${esc(displayClass(s))}</td><td style="white-space:nowrap;font-size:10px;">${esc(s.TimeSlot || '-')}</td>
             <td class="text-end">${money(s._price)}</td>
-            <td class="text-center" style="font-weight:bold;color:${s._paid ? '#15803d' : '#b91c1c'} !important;">${s._paid ? 'ชำระแล้ว' + (s._presumed ? '*' : '') : 'ยังไม่ชำระ'}${statusNote(s) ? `<br><span style="font-weight:normal;font-size:9px;">${esc(statusNote(s))}</span>` : ''}</td>
+            <td class="text-center" style="font-weight:bold;color:${s._paid ? '#15803d' : '#b91c1c'} !important;">${s._paid ? 'ชำระแล้ว' + (s._presumed ? '*' : '') : 'ยังไม่ชำระ'}${!s._paid && statusNote(s) ? `<br><span style="font-weight:normal;font-size:9px;white-space:nowrap;">${esc(statusNote(s))}</span>` : ''}</td>
             <td class="text-center">${s._exact ? esc(formatPayDate(s.PaymentDate)) : '-'}</td></tr>`;
 
         // หน้าแรกมีตารางสรุป จึงใส่รายชื่อได้น้อยกว่าหน้าถัดไป
-        const FIRST = 22, NEXT = 34;
+        const FIRST = 24, NEXT = 34;
         const chunks = [rows.slice(0, FIRST)];
         for (let i = FIRST; i < rows.length; i += NEXT) chunks.push(rows.slice(i, i + NEXT));
 
