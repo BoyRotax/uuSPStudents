@@ -498,6 +498,7 @@
                         const slipBtn = s.SlipUrl && s.SlipUrl !== "" ? `<a href="${s.SlipUrl}" target="_blank" class="text-info fs-5" title="ดูสลิป"><i class="fas fa-file-invoice"></i></a>` : '-';
                         const manageBtn = `<button class="btn btn-sm btn-outline-success fw-bold" onclick="openEditPayment('${s.StudentId}', '${s.FullName}', '${s.PaymentMonth}', '${s.PaymentStatus}', '${s.TimeSlot}')"><i class="fas fa-edit"></i> จัดการ</button>`;
 
+                        const historyBtn = `<button class="btn btn-sm btn-outline-secondary me-1" onclick="showPaymentHistory(window.spRows[${rowIdx}])" title="ประวัติการชำระ"><i class="fas fa-history"></i></button>`;
                         const receiptBtn = `<button class="btn btn-sm btn-outline-primary fw-bold me-1" onclick="SPReceipt.openSingle(window.spRows[${rowIdx}])" title="พิมพ์ใบเสร็จ"><i class="fas fa-receipt"></i> ใบเสร็จ</button>`;
 
                         const rowUnpaidHtml = `
@@ -509,7 +510,7 @@
                                 <td>${timeBadge}</td>
                                 <td class="fw-bold">${formatMonth}</td>
                                 <td><span class="text-danger fw-bold"><i class="fas fa-times"></i> ยังไม่ชำระ</span></td>
-                                <td>${manageBtn}</td>
+                                <td class="text-nowrap">${historyBtn}${manageBtn}</td>
                             </tr>
                         `;
 
@@ -523,7 +524,7 @@
                                 <td class="fw-bold">${formatMonth}</td>
                                 <td><span class="text-success fw-bold"><i class="fas fa-check"></i> ${formatPayDate}</span></td>
                                 <td>${slipBtn}</td>
-                                <td class="text-nowrap">${receiptBtn}${manageBtn}</td>
+                                <td class="text-nowrap">${historyBtn}${receiptBtn}${manageBtn}</td>
                             </tr>
                         `;
 
@@ -546,6 +547,46 @@
                 document.getElementById('sumUnpaidCount').innerHTML = `${uCount} <span class="fs-6 fw-normal">คน</span>`;
                 document.getElementById('sumPendingRev').innerText = uRev.toLocaleString();
             }).catch(err => console.error("Fetch Error:", err));
+    }
+
+    // ประวัติการชำระของนักเรียน 1 คน (รอบเวลาเดียวกัน) จากชีต SpecialPaymentLog
+    function showPaymentHistory(s) {
+        if (!s) return;
+        const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const slotKey = t => String(t || '').replace(/'/g, '').replace(/\(\s*\d+\s*บ\.?\s*\)/g, '').replace(/\s+/g, ' ').trim();
+        Swal.fire({ title: 'กำลังโหลดประวัติ...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+        fetch(scriptURL + '?action=getSpecialPaymentLog&studentId=' + encodeURIComponent(s.StudentId))
+            .then(res => res.json())
+            .then(d => {
+                if (!d || d.status !== 'success') {
+                    const msg = (d && (d.msg || d.message)) || '';
+                    Swal.fire('ดูประวัติไม่ได้', /Invalid Action/i.test(msg) ? 'ระบบหลังบ้านยังไม่รองรับประวัติการชำระ กรุณาอัปเดต Apps Script (Code.gs) และ Deploy เวอร์ชันใหม่ก่อน' : (msg || 'ไม่ทราบสาเหตุ'), 'error');
+                    return;
+                }
+                const list = (d.data || []).filter(r => slotKey(r.TimeSlot) === slotKey(s.TimeSlot)).reverse();
+                const rows = list.length ? list.map(r => {
+                    const paid = r.PaymentStatus === 'ชำระแล้ว';
+                    const slip = r.SlipUrl && /^https?:/.test(r.SlipUrl) ? `<a href="${esc(r.SlipUrl)}" target="_blank" title="ดูสลิป"><i class="fas fa-file-invoice"></i></a>` : '-';
+                    return `<tr>
+                        <td class="fw-bold">${esc(r.PaymentMonth || '-')}</td>
+                        <td class="${paid ? 'text-success' : 'text-danger'} fw-bold">${esc(r.PaymentStatus || '-')}</td>
+                        <td>${esc(String(r.PaymentDate || '').split(' ')[0] || '-')}</td>
+                        <td>${slip}</td>
+                        <td class="small text-muted text-start">${esc(r.Action || '')}${r.RecordedBy ? ' · ' + esc(r.RecordedBy) : ''}<br>${esc(r.LoggedAt || '')}</td>
+                    </tr>`;
+                }).join('') : '<tr><td colspan="5" class="text-muted py-3">ยังไม่มีประวัติ</td></tr>';
+                Swal.fire({
+                    title: '<i class="fas fa-history"></i> ประวัติการชำระ',
+                    width: 760,
+                    html: `<p class="mb-2"><b>${esc(s.FullName)}</b><br><small class="text-muted">${esc(s.TimeSlot || '-')}</small></p>
+                        <div class="table-responsive" style="max-height:60vh;"><table class="table table-sm table-bordered align-middle text-center mb-0" style="font-size:14px;">
+                        <thead class="table-light"><tr><th>ประจำเดือน</th><th>สถานะ</th><th>วันที่ชำระ</th><th>สลิป</th><th>รายการ</th></tr></thead>
+                        <tbody>${rows}</tbody></table></div>
+                        <p class="small text-muted mt-2 mb-0">ล่าสุดอยู่บนสุด · "ข้อมูลตั้งต้น" คือข้อมูลที่มีอยู่ตอนเริ่มเก็บประวัติ</p>`,
+                    confirmButtonText: 'ปิด', confirmButtonColor: '#4f46e5'
+                });
+            })
+            .catch(() => Swal.fire('ดูประวัติไม่ได้', 'โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่', 'error'));
     }
 
     function openEditPayment(sId, fName, currentMonth, curStatus, tSlot) {
@@ -592,7 +633,8 @@
             paymentMonth: document.getElementById('editMonth').value,
             paymentStatus: document.querySelector('input[name="editPayStatus"]:checked').value,
             base64Slip: base64Img,
-            isDropOut: isDropOutFlag
+            isDropOut: isDropOutFlag,
+            by: spUserName
         };
 
         fetch(scriptURL, {
@@ -650,7 +692,8 @@
             nickName: document.getElementById('mdlNick').value, classLevel: document.getElementById('mdlClass').value,
             room: document.getElementById('mdlRoom').value, studentType: 'เด็กใน ศพด.', tel: document.getElementById('mdlTel').value,
             timeSlot: document.getElementById('mdlTime').value, paymentMonth: document.getElementById('mdlMonth').value,
-            paymentStatus: document.querySelector('input[name="mdlPayStatus"]:checked').value
+            paymentStatus: document.querySelector('input[name="mdlPayStatus"]:checked').value,
+            by: spUserName
         };
 
         fetch(scriptURL, {
@@ -670,7 +713,8 @@
         const payload = {
             fullName: fullName, nickName: document.getElementById('exNick').value.trim(), classLevel: classLvl,
             studentType: 'เด็กภายนอก', tel: tel, timeSlot: document.getElementById('exTimeSlot').value,
-            paymentMonth: document.getElementById('exMonth').value, paymentStatus: document.querySelector('input[name="exPayStatus"]:checked').value
+            paymentMonth: document.getElementById('exMonth').value, paymentStatus: document.querySelector('input[name="exPayStatus"]:checked').value,
+            by: spUserName
         };
 
         fetch(scriptURL, {
